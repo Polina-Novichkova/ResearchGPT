@@ -417,8 +417,17 @@ def test_verify_fact_with_valid_evidence(monkeypatch):
 # RUN VERIFICATION AGENT
 # --------------------------------------------------
 
+
 def test_run_verification_agent_summary(monkeypatch):
-    facts = [make_fact() for _ in range(5)]
+    facts = [
+        va.Fact(
+            statement=f'Утверждение номер {i}',
+            evidence=f'Доказательство номер {i}',
+            source_url=f'https://original{i}.com/article',
+            event_context=f'Событие номер {i}'
+        )
+        for i in range(5)
+    ]
 
     statuses = [
         'verified',
@@ -474,6 +483,7 @@ def test_run_verification_agent_summary(monkeypatch):
         + summary.insufficient_sources_count
         == summary.total_facts
     )
+
 
 
 def test_run_verification_agent_propagates_errors(monkeypatch):

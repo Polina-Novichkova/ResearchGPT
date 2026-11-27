@@ -1,22 +1,115 @@
-import time
-from agents.search_agent import run_search_agent
-from agents.planner_agent import create_research_plan
-from services.search_service import search_multiple_queries
 
-def main():
-    questions = [
-        "Искусственный интеллект в образовании",
-        "Преимущества ИИ в обучении",
-        "Риски использования ИИ",
-        "Будущее ИИ в образовании"
+from agents import search_agent
+from services import search_service
+
+
+def test_run_search_agent(monkeypatch):
+    captured_queries = []
+
+    def fake_search(queries):
+        captured_queries.extend(queries)
+        return [{"url": "https://example.com"}]
+
+    monkeypatch.setattr(
+        search_agent,
+        "search_multiple_queries",
+        fake_search
+    )
+
+    result = search_agent.run_search_agent(
+        "Искусственный интеллект",
+        ["ИИ в образовании", "Риски ИИ"]
+    )
+
+    assert captured_queries == [
+        "Искусственный интеллект",
+        "ИИ в образовании",
+        "Риски ИИ"
     ]
-    start = time.perf_counter()
-    res = search_multiple_queries(questions, max_queries=2)
-    end = time.perf_counter()
-    print("Количество найденных источников:", len(res))
-    print(f"Время поиска: {end - start:.2f} секунд")
-    
-if __name__ == "__main__":
-    main()
-    
-    
+    assert len(result) == 1
+
+
+def test_remove_duplicates():
+    results = [
+        {"url": "https://example.com/article"},
+        {"url": "https://www.example.com/article/"},
+        {"url": "https://another.com/article"},
+        {"url": ""},
+        {"title": "No URL"}
+    ]
+
+    result = search_service.remove_duplicates(results)
+
+    assert len(result) == 2
+    assert result[0]["url"] == "https://example.com/article"
+    assert result[1]["url"] == "https://another.com/article"
+
+
+def test_search_multiple_queries_respects_limit(monkeypatch):
+    captured_queries = []
+
+    def fake_search(query, max_res=5):
+        captured_queries.append(query)
+        return {
+            "results": [{"url": f"https://example.com/{query}"}]
+        }
+
+    monkeypatch.setattr(
+        search_service,
+        "search_web",
+        fake_search
+    )
+
+    result = search_service.search_multiple_queries(
+        ["query1", "query2", "query3"],
+        max_queries=2
+    )
+
+    assert len(captured_queries) == 2
+    assert len(result) == 2
+
+
+def test_search_multiple_queries_skips_failed_requests(monkeypatch):
+    def fake_search(query, max_res=5):
+        if query == "query1":
+            return None
+
+        return {
+            "results": [
+                {"url": "https://example.com/article"}
+            ]
+        }
+
+    monkeypatch.setattr(
+        search_service,
+        "search_web",
+        fake_search
+    )
+
+    result = search_service.search_multiple_queries(
+        ["query1", "query2"]
+    )
+
+    assert len(result) == 1
+
+
+def test_search_multiple_queries_removes_duplicates(monkeypatch):
+    def fake_search(query, max_res=5):
+        return {
+            "results": [
+                {"url": "https://example.com/article"},
+                {"url": "https://other.com/article"}
+            ]
+        }
+
+    monkeypatch.setattr(
+        search_service,
+        "search_web",
+        fake_search
+    )
+
+    result = search_service.search_multiple_queries(
+        ["query1", "query2"]
+    )
+
+    assert len(result) == 2

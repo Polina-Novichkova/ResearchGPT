@@ -1,64 +1,164 @@
+import json
+import pytest
+import requests
 
-from agents.extraction_agent import extract_from_url, extract_main_text, clean_text
-
-
-def test_nasa_article():
-    url = "https://www.nasa.gov/centers-and-facilities/johnson/chapea-mission-2-crew-reflects-after-378-days-on-simulated-mars/"
-
-    document = extract_from_url(url)
-
-    assert document is not None, "Не удалось извлечь статью NASA"
-    assert document["title"], "Отсутствует заголовок"
-    assert document["source"], "Отсутствует источник"
-    assert document["content"], "Отсутствует текст статьи"
-    assert len(document["content"]) >= 100, "Текст слишком короткий"
-
-    print("Тест NASA пройден!")
-    print("Заголовок:", document["title"])
-    print("Источник:", document["source"])
-    print("Количество символов:", len(document["content"]))
-    print("Количество абзацев:", len(document["content"].split("\n\n")))
+from agents import extraction_agent as extraction
 
 
-def test_short_text():
-    html = """
-    <!DOCTYPE html>
-    <html>
-        <head><title>Test page</title></head>
-        <body>
-            <nav>Navigation</nav>
-            <footer>Footer</footer>
-        </body>
-    </html>
-    """
+def test_clean_text():
+    text = "Первый абзац\nПервый абзац\n\nВторой абзац"
 
-    result = extract_main_text(html)
+    result = extraction.clean_text(text)
 
-    assert result is not None, "Trafilatura не вернула результат"
-
-    content = result.get("text")
-
-    if not content:
-        print("Тест короткого текста пройден!")
-        return
-
-    content = clean_text(content)
-
-    assert len(content) < 100, "Тестовый текст неожиданно оказался длинным"
-
-    print("Тест короткого текста пройден!")
-    print("Количество символов:", len(content))
+    assert result == "Первый абзац\n\nВторой абзац"
 
 
-def main():
-    print("\n========== ТЕСТ 1: NASA ==========\n")
-    test_nasa_article()
+def test_extract_main_text(monkeypatch):
+    expected = {
+        "title": "Тестовая статья",
+        "text": "Текст статьи"
+    }
 
-    print("\n========== ТЕСТ 2: КОРОТКИЙ ТЕКСТ ==========\n")
-    test_short_text()
+    def fake_extract(html, **kwargs):
+        return json.dumps(expected)
 
-    print("\nВсе тесты завершены!")
+    monkeypatch.setattr(extraction.trafilatura, "extract", fake_extract)
+
+    result = extraction.extract_main_text("<html></html>")
+
+    assert result == expected
 
 
-if __name__ == "__main__":
-    main()
+def test_get_page_html_success(monkeypatch):
+    class FakeResponse:
+        text = "<html>Тестовая страница</html>"
+        headers = {"Content-Type": "text/html"}
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(extraction, "check_robots", lambda url: True)
+    monkeypatch.setattr(
+        extraction.requests,
+        "get",
+        lambda url, timeout: FakeResponse()
+    )
+
+    result = extraction.get_page_html("https://example.com")
+
+    assert result == "<html>Тестовая страница</html>"
+
+
+def test_get_page_html_robots_denied(monkeypatch):
+    monkeypatch.setattr(extraction, "check_robots", lambda url: False)
+
+    result = extraction.get_page_html("https://example.com")
+
+    assert result is None
+
+
+def test_get_page_html_non_html(monkeypatch):
+    class FakeResponse:
+        text = "Это PDF"
+        headers = {"Content-Type": "application/pdf"}
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(extraction, "check_robots", lambda url: True)
+    monkeypatch.setattr(
+        extraction.requests,
+        "get",
+        lambda url, timeout: FakeResponse()
+    )
+
+    result = extraction.get_page_html("https://example.com/file.pdf")
+
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.Timeout,
+        requests.exceptions.ConnectionError,
+        requests.exceptions.HTTPError
+    ]
+)
+def test_get_page_html_request_errors(monkeypatch, error):
+    monkeypatch.setattr(extraction, "check_robots", lambda url: True)
+
+    def fake_get(url, timeout):
+        raise error("Ошибка тестового запроса")
+
+    monkeypatch.setattr(extraction.requests, "get", fake_get)
+
+    result = extraction.get_page_html("https://example.com")
+
+    assert result is None
+
+
+def test_extract_from_url_success(monkeypatch):
+    extracted_data = {
+        "title": "Тестовая статья",
+        "text": "А" * 150,
+        "date": "2026-01-01",
+        "hostname": "example.com",
+        "author": "Автор"
+    }
+
+    monkeypatch.setattr(
+        extraction,
+        "get_page_html",
+        lambda url: "<html></html>"
+    )
+    monkeypatch.setattr(
+        extraction,
+        "extract_main_text",
+        lambda html: extracted_data
+    )
+
+    result = extraction.extract_from_url("https://example.com/article")
+
+    assert result is not None
+    assert result["title"] == "Тестовая статья"
+    assert result["source"] == "example.com"
+    assert result["author"] == "Автор"
+    assert len(result["content"]) >= 100
+
+
+def test_extract_from_url_short_content(monkeypatch):
+    monkeypatch.setattr(
+        extraction,
+        "get_page_html",
+        lambda url: "<html></html>"
+    )
+    monkeypatch.setattr(
+        extraction,
+        "extract_main_text",
+        lambda html: {"text": "Слишком короткий текст"}
+    )
+
+    result = extraction.extract_from_url("https://example.com")
+
+    assert result is None
+
+
+def test_run_extraction_agent(monkeypatch):
+    def fake_extract(url):
+        if url == "https://example.com/good":
+            return {"url": url, "content": "Текст"}
+        return None
+
+    monkeypatch.setattr(extraction, "extract_from_url", fake_extract)
+
+    search_results = [
+        {"url": "https://example.com/good"},
+        {"url": "https://example.com/bad"},
+        {"title": "Результат без URL"}
+    ]
+
+    result = extraction.run_extraction_agent(search_results)
+
+    assert len(result) == 1
+    assert result[0]["url"] == "https://example.com/good"
