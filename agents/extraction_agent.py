@@ -96,4 +96,18 @@ def extract_from_url(url: str):
         'content': content
     }
     
-    return document     
+    return document
+
+def run_extraction_agent(search_results: list[dict]) -> list[dict]:
+    documents = []
+    for res in search_results:
+        url = res.get('url')
+        
+        if not url:
+            continue
+        
+        doc = extract_from_url(url)
+        
+        if doc is not None:
+            documents.append(doc)
+    return documents
