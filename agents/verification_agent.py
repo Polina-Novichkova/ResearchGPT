@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 MAX_DOCUMENT_CHARS = 5000
 MAX_TOTAL_DOCUMENT_CHARS = 15000
-MAX_VERIFICATION_SOURCES = 5
+MAX_VERIFICATION_SOURCES = 3
 
 class VerificationEvidence(BaseModel):
     statement: str = Field(min_length = 1)
@@ -85,23 +85,7 @@ def are_similar_texts(
     return similarity >= threshold
     
 def generate_verification_query(fact: Fact) -> str:
-    prompt = f"""
-    Создай поисковый запрос для проверки следующего утверждения.
-
-    Утверждение: {fact.statement}
-    Контекст события: {fact.event_context}
-    
-    Требования:
-    1. Запрос должен искать независимые подтверждения утверждения.
-    2. Сохраняй важные имена, даты и числовые значения.
-    3. Учитывай контекст события.
-    4. Не используй исходную цитату целиком.
-    5. Верни только поисковый запрос, без объяснений.
-    
-    Поисковый запрос:
-    """
-    
-    query = generate_response(prompt)
+    query = f"{fact.statement} {fact.event_context}"
     return query.strip()
 
 def find_verification_sources(fact: Fact) -> list[dict]:
@@ -319,7 +303,6 @@ def verify_fact(fact: Fact, documents: list[dict]) -> VerificationResult:
     response = generate_response(prompt)
     result = VerificationResult.model_validate_json(response)
     result = validate_verification_evidence(result, verification_documents, fact.source_url)
-    result = validate_evidence_relevance(result, fact)
     result = synchronize_verification_status(result)
     return result
 
@@ -470,8 +453,17 @@ def synchronize_verification_status(result: VerificationResult) -> VerificationR
 
 def run_verification_agent(facts: list[Fact]) -> VerificationSummary:
     results = []
-    
+    seen_facts = set()
     for fact in facts:
+        fact_key = (
+            ' '.join(fact.statement.lower().split()),
+            fact.source_url,
+            ' '.join(fact.event_context.lower().split())
+        )
+        if fact_key in seen_facts:
+            continue
+        seen_facts.add(fact_key)
+        
         try:
             sources = find_verification_sources(fact)
             documents = extract_verification_documents(sources)
@@ -481,15 +473,13 @@ def run_verification_agent(facts: list[Fact]) -> VerificationSummary:
             print(f'Ошибка проверки факта "{fact.statement}": {error}')
             raise
     
-    summary = VerificationSummary(
+    return VerificationSummary(
         results = results,
         total_facts = len(results),
         
-        verified_count = sum(1 for result in results if result.status == 'verified'),
-        partially_verified_count = sum(1 for result in results if result.status == 'partially_verified'),
-        unverified_count=sum(1 for result in results if result.status == 'unverified'),
-        contradicted_count=sum(1 for result in results if result.status == 'contradicted'),
-        insufficient_sources_count=sum(1 for result in results if result.status == 'insufficient_sources')
+        verified_count = sum(r.status == 'verified' for r in results),
+        partially_verified_count = sum(r.status == 'partially_verified' for r in results),
+        unverified_count=sum(r.status == 'unverified' for r in results),
+        contradicted_count=sum(r.status == 'contradicted' for r in results),
+        insufficient_sources_count=sum(r.status == 'insufficient_sources' for r in results)
     )
-    
-    return summary

@@ -2,6 +2,9 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from services.llm import generate_response
 
+MAX_DOCUMENT_CHARS = 6000
+MAX_DOCUMENTS = 3;
+
 class Fact(BaseModel):
     statement: str = Field(min_length = 1)
     evidence: str = Field(min_length = 1)
@@ -65,7 +68,7 @@ def create_analysis_prompt(document: dict, subquestion: str) -> str:
 URL: {document.get('url')}
 
 ТЕКСТ СТАТЬИ:
-{document.get('content')}
+{document.get('content', '')[:MAX_DOCUMENT_CHARS]}
 
 ВЫПОЛНИ СЛЕДУЮЩИЕ ДЕЙСТВИЯ:
 
@@ -234,7 +237,7 @@ def analyze_doc(document: dict, subquestion: str) -> AnalysisResult:
     for number in result.numbers:
         number.source_url = result.source_url
     
-    source_text = document.get('content', '')
+    source_text = document.get('content', '')[:MAX_DOCUMENT_CHARS]
 
     result.facts = validate_evidence(result.facts, source_text)
     result.numbers = validate_evidence(result.numbers, source_text)
@@ -251,7 +254,7 @@ def run_analysis_agent(documents: list[dict], subquestion: str) -> CombineAnalys
     source_urls = []
     relevance_statuses = []
     
-    for i in documents:
+    for i in documents[:MAX_DOCUMENTS]:
         try:
             result = analyze_doc(i, subquestion)
         except Exception as error:
