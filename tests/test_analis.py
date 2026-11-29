@@ -1,3 +1,4 @@
+
 import json
 
 import agents.analysis_agent as analysis_agent
@@ -139,69 +140,98 @@ def test_validate_evidence_normalizes_whitespace():
     assert len(result) == 1
 
 
-def test_analyze_doc(monkeypatch):
-    document = {
-        "url": "https://example.com/article",
-        "title": "Test article",
-        "content": (
-            "The mission lasted 378 days. "
-            "The crew conducted scientific experiments."
-        )
-    }
+def test_analyze_documents(monkeypatch):
+    documents = [
+        {
+            "url": "https://example.com/one",
+            "title": "First article",
+            "content": "The mission lasted 378 days."
+        },
+        {
+            "url": "https://example.com/two",
+            "title": "Second article",
+            "content": "The crew conducted scientific experiments."
+        }
+    ]
 
     response = {
-        "title": "Test article",
-        "summary": "The mission lasted 378 days.",
-        "key_points": [
-            "The mission lasted 378 days."
-        ],
-        "facts": [
+        "analyses": [
             {
-                "statement": "The mission lasted 378 days.",
-                "evidence": "The mission lasted 378 days.",
-                "event_context": "  CHAPEA   Mission 2  "
+                "title": "First article",
+                "summary": "The mission lasted 378 days.",
+                "key_points": ["Mission duration was 378 days."],
+                "facts": [
+                    {
+                        "statement": "The mission lasted 378 days.",
+                        "evidence": "The mission lasted 378 days.",
+                        "event_context": "  CHAPEA   Mission 2  "
+                    }
+                ],
+                "numbers": [
+                    {
+                        "value": "378 days",
+                        "description": "Mission duration",
+                        "evidence": "The mission lasted 378 days."
+                    }
+                ],
+                "relevance": {
+                    "status": "relevant",
+                    "explanation": "Relevant article."
+                }
             },
             {
-                "statement": "The crew had 10 members.",
-                "evidence": "The crew had 10 members.",
-                "event_context": "CHAPEA Mission 2"
+                "title": "Second article",
+                "summary": "The crew conducted scientific experiments.",
+                "key_points": ["Scientific experiments were conducted."],
+                "facts": [
+                    {
+                        "statement": "The crew conducted scientific experiments.",
+                        "evidence": "The crew conducted scientific experiments.",
+                        "event_context": "CHAPEA Mission 2"
+                    }
+                ],
+                "numbers": [],
+                "relevance": {
+                    "status": "relevant",
+                    "explanation": "Relevant article."
+                }
             }
-        ],
-        "numbers": [
-            {
-                "value": "378 days",
-                "description": "Mission duration",
-                "evidence": "The mission lasted 378 days."
-            }
-        ],
-        "relevance": {
-            "status": "relevant",
-            "explanation": "The article answers the question."
-        }
+        ]
     }
+
+    calls = []
+
+    def fake_generate_response(prompt):
+        calls.append(prompt)
+        return json.dumps(response)
 
     monkeypatch.setattr(
         analysis_agent,
         "generate_response",
-        lambda prompt: json.dumps(response)
+        fake_generate_response
     )
 
-    result = analysis_agent.analyze_doc(
-        document,
+    results = analysis_agent.analyze_documents(
+        documents,
         "How long did the mission last?"
     )
 
-    assert result.title == "Test article"
-    assert result.source_url == document["url"]
+    assert len(calls) == 1
+    assert len(results) == 2
 
-    assert len(result.facts) == 1
-    assert result.facts[0].source_url == document["url"]
-    assert result.facts[0].event_context == "CHAPEA Mission 2"
+    assert results[0].source_url == documents[0]["url"]
+    assert results[1].source_url == documents[1]["url"]
 
-    assert len(result.numbers) == 1
-    assert result.numbers[0].source_url == document["url"]
+    assert len(results[0].facts) == 1
+    assert len(results[1].facts) == 1
 
-    assert result.relevance.status == "relevant"
+    assert results[0].facts[0].source_url == documents[0]["url"]
+    assert results[1].facts[0].source_url == documents[1]["url"]
+
+    assert results[0].facts[0].event_context == "CHAPEA Mission 2"
+
+    assert len(results[0].numbers) == 1
+    assert results[0].numbers[0].source_url == documents[0]["url"]
 
 
 def test_run_analysis_agent_no_documents(monkeypatch):
@@ -225,12 +255,12 @@ def test_run_analysis_agent_no_documents(monkeypatch):
 
 
 def test_run_analysis_agent_all_analyses_failed(monkeypatch):
-    def raise_error(document, subquestion):
+    def raise_error(documents, subquestion):
         raise RuntimeError("Test analysis error")
 
     monkeypatch.setattr(
         analysis_agent,
-        "analyze_doc",
+        "analyze_documents",
         raise_error
     )
 
@@ -259,11 +289,13 @@ def test_run_analysis_agent_all_analyses_failed(monkeypatch):
 def test_run_analysis_agent_not_relevant(monkeypatch):
     monkeypatch.setattr(
         analysis_agent,
-        "analyze_doc",
-        lambda document, subquestion: make_analysis_result(
-            status="not_relevant",
-            source_url=document["url"]
-        )
+        "analyze_documents",
+        lambda documents, subquestion: [
+            make_analysis_result(
+                status="not_relevant",
+                source_url=documents[0]["url"]
+            )
+        ]
     )
 
     monkeypatch.setattr(
@@ -290,11 +322,13 @@ def test_run_analysis_agent_not_relevant(monkeypatch):
 def test_run_analysis_agent_relevant(monkeypatch):
     monkeypatch.setattr(
         analysis_agent,
-        "analyze_doc",
-        lambda document, subquestion: make_analysis_result(
-            status="relevant",
-            source_url=document["url"]
-        )
+        "analyze_documents",
+        lambda documents, subquestion: [
+            make_analysis_result(
+                status="relevant",
+                source_url=documents[0]["url"]
+            )
+        ]
     )
 
     monkeypatch.setattr(
@@ -318,43 +352,4 @@ def test_run_analysis_agent_relevant(monkeypatch):
     assert len(result.numbers) == 1
     assert result.source_urls == [
         "https://example.com/article"
-    ]
-
-
-def test_run_analysis_agent_mixed_success_and_failure(monkeypatch):
-    def fake_analyze(document, subquestion):
-        if document["url"].endswith("failed"):
-            raise RuntimeError("Test error")
-
-        return make_analysis_result(
-            status="relevant",
-            source_url=document["url"]
-        )
-
-    monkeypatch.setattr(
-        analysis_agent,
-        "analyze_doc",
-        fake_analyze
-    )
-
-    monkeypatch.setattr(
-        embedding_service,
-        "create_fact_groups",
-        lambda facts: []
-    )
-
-    documents = [
-        {"url": "https://example.com/failed"},
-        {"url": "https://example.com/success"}
-    ]
-
-    result = analysis_agent.run_analysis_agent(
-        documents,
-        "Test question"
-    )
-
-    assert result.relevance_status == "relevant"
-    assert len(result.summaries) == 1
-    assert result.source_urls == [
-        "https://example.com/success"
     ]

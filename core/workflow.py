@@ -3,7 +3,6 @@ from agents.planner_agent import create_research_plan
 from agents.search_agent import run_search_agent
 from agents.extraction_agent import run_extraction_agent
 from agents.analysis_agent import run_analysis_agent
-from agents.self_correction_agent import evaluate_research
 from agents.report_agent import run_report_agent
 from agents.verification_agent import (run_verification_agent, VerificationSummary)
 from langgraph.graph import StateGraph, START, END
@@ -111,34 +110,6 @@ def verification_node(state: ResearchState):
 
     return {'verification': verification}
 
-def self_correction_node(state: ResearchState):
-    evaluation = evaluate_research(
-        state['plan'].subquestions,
-        state['analyses'],
-        state['verification']
-    )
-    return {'evaluation': evaluation}
-
-MAX_ITERATIONS = 3
-def should_continue(state: ResearchState):
-    if state['evaluation'].is_complete:
-        return 'report'
-    if state['iteration_count'] >= MAX_ITERATIONS:
-            return 'report'
-    return 'additional_search'
-
-def additional_search_node(state: ResearchState):
-    queries = []
-    for evaluation in state['evaluation'].evaluations:
-        if evaluation.status == 'insufficient':
-            queries.extend(evaluation.additional_queries)
-    new_results = run_search_agent(state['topic'], queries)
-    all_results = state['search_results'] + new_results
-    return {
-        'search_results': all_results,
-        'iteration_count': state['iteration_count'] + 1
-    }
-
 def report_node(state: ResearchState):
     report = run_report_agent(state['topic'], state['analyses'], state['verification'])
     return {'report': report}
@@ -151,8 +122,6 @@ def build_workflow():
     workflow.add_node('extraction', extraction_node)
     workflow.add_node('analysis', analysis_node)
     workflow.add_node('verification', verification_node)
-    workflow.add_node('self_correction', self_correction_node)
-    workflow.add_node('additional_search', additional_search_node)
     workflow.add_node('report', report_node)
     
     workflow.add_edge(START, 'planner')
@@ -160,15 +129,6 @@ def build_workflow():
     workflow.add_edge('search', 'extraction')
     workflow.add_edge('extraction', 'analysis')
     workflow.add_edge('analysis', 'verification')
-    workflow.add_edge('verification', 'self_correction')
-    workflow.add_conditional_edges(
-        'self_correction',
-        should_continue,
-        {
-            'report': 'report',
-            'additional_search': 'additional_search'
-        }
-    )
-    workflow.add_edge('additional_search', 'extraction')
-    workflow.add_edge('report', END)
+    workflow.add_edge('verification', 'report')
+
     return workflow.compile()
