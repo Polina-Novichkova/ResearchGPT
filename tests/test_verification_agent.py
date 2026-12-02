@@ -224,69 +224,6 @@ def test_validate_evidence_removes_invalid_and_duplicate_quotes():
 
 
 # --------------------------------------------------
-# VALIDATE EVIDENCE RELEVANCE
-# --------------------------------------------------
-
-def test_validate_relevance_keeps_supporting_evidence(monkeypatch):
-    result = make_result([make_evidence()])
-
-    response = (
-        '{"relation": "supports", '
-        '"explanation": "Цитата подтверждает открытие завода"}'
-    )
-
-    monkeypatch.setattr(
-        va,
-        'generate_response',
-        lambda prompt: response
-    )
-
-    va.validate_evidence_relevance(result, make_fact())
-
-    assert len(result.evidence) == 1
-    assert result.evidence[0].supports_claim is True
-    assert result.evidence[0].explanation == (
-        'Цитата подтверждает открытие завода'
-    )
-
-
-def test_validate_relevance_removes_irrelevant_evidence(monkeypatch):
-    result = make_result([make_evidence()])
-
-    response = (
-        '{"relation": "irrelevant", '
-        '"explanation": "Цитата не относится к утверждению"}'
-    )
-
-    monkeypatch.setattr(
-        va,
-        'generate_response',
-        lambda prompt: response
-    )
-
-    va.validate_evidence_relevance(result, make_fact())
-
-    assert result.evidence == []
-
-
-def test_validate_relevance_skips_llm_errors(monkeypatch):
-    result = make_result([make_evidence()])
-
-    def fake_generate_response(prompt):
-        raise RuntimeError('Ollama unavailable')
-
-    monkeypatch.setattr(
-        va,
-        'generate_response',
-        fake_generate_response
-    )
-
-    va.validate_evidence_relevance(result, make_fact())
-
-    assert result.evidence == []
-
-
-# --------------------------------------------------
 # SYNCHRONIZE VERIFICATION STATUS
 # --------------------------------------------------
 
@@ -468,12 +405,12 @@ def test_run_verification_agent_summary(monkeypatch):
 
     summary = va.run_verification_agent(facts)
 
-    assert summary.total_facts == 5
+    assert summary.total_facts == 3
     assert summary.verified_count == 1
     assert summary.partially_verified_count == 1
     assert summary.unverified_count == 1
-    assert summary.contradicted_count == 1
-    assert summary.insufficient_sources_count == 1
+    assert summary.contradicted_count == 0
+    assert summary.insufficient_sources_count == 0
 
     assert (
         summary.verified_count
@@ -484,9 +421,14 @@ def test_run_verification_agent_summary(monkeypatch):
         == summary.total_facts
     )
 
+def test_run_verification_agent_keeps_errors(monkeypatch):
+    fact = va.Fact(
+        statement='Тестовое утверждение',
+        evidence='Тестовое доказательство',
+        source_url='https://example.com',
+        event_context='Тестовое событие'
+    )
 
-
-def test_run_verification_agent_propagates_errors(monkeypatch):
     monkeypatch.setattr(
         va,
         'find_verification_sources',
@@ -495,5 +437,9 @@ def test_run_verification_agent_propagates_errors(monkeypatch):
         )
     )
 
-    with pytest.raises(RuntimeError, match='Search failed'):
-        va.run_verification_agent([make_fact()])
+    summary = va.run_verification_agent([fact])
+
+    assert summary.total_facts == 1
+    assert len(summary.results) == 1
+    assert summary.results[0].original_statement == fact.statement
+    assert summary.results[0].status == 'unverified'

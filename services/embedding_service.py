@@ -206,12 +206,18 @@ def have_same_event_context(context_1: str, context_2: str) -> bool:
         return False
     return context_1 == context_2
 
-def compare_facts(fact_1, fact_2, threshold = 0.9):
-    statements = [fact_1.statement, fact_2.statement]
-    
-    embeddings = generate_embeddings(statements)
-    similarity = cosine_similarity(embeddings)[0][1]
-    
+
+def compare_facts(
+    fact_1,
+    fact_2,
+    threshold=0.9,
+    similarity=None
+):
+    if similarity is None:
+        statements = [fact_1.statement, fact_2.statement]
+        embeddings = generate_embeddings(statements)
+        similarity = cosine_similarity(embeddings)[0][1]
+
     numbers_1 = extract_numbers(fact_1.statement)
     numbers_2 = extract_numbers(fact_2.statement)
 
@@ -251,7 +257,50 @@ def compare_facts(fact_1, fact_2, threshold = 0.9):
         'units_compatible': units_compatible,
         'is_similar': bool(is_similar)
     }
-    
+
+def group_dupl_facts(facts, threshold=0.9):
+    if len(facts) < 2:
+        return []
+
+    statements = [fact.statement for fact in facts]
+    embeddings = generate_embeddings(statements)
+    similarities = cosine_similarity(embeddings)
+
+    groups = []
+
+    for i, fact in enumerate(facts):
+        target_group = None
+
+        for group in groups:
+            is_dupl_of_all = True
+
+            for j in group:
+                comparison = compare_facts(
+                    fact,
+                    facts[j],
+                    threshold,
+                    similarities[i][j]
+                )
+
+                if not comparison['is_similar']:
+                    is_dupl_of_all = False
+                    break
+
+            if is_dupl_of_all:
+                target_group = group
+                break
+
+        if target_group is not None:
+            target_group.append(i)
+        else:
+            groups.append([i])
+
+    return [
+        [facts[i] for i in group]
+        for group in groups
+        if len(group) > 1
+    ]
+  
 def find_dupl_cand(facts, threshold = 0.9):
     duplicates = []
     
@@ -265,35 +314,6 @@ def find_dupl_cand(facts, threshold = 0.9):
                     'similarity': comparison['similarity']
                 })
     return duplicates
-
-def group_dupl_facts(facts, threshold = 0.9):
-    groups = []
-    
-    for fact in facts:
-        target_group = None
-
-        for group in groups:
-            is_dupl_of_all = True
-            for f in group:
-                comparison = compare_facts(
-                    fact,
-                    f,
-                    threshold
-                )
-                
-                if not (comparison['is_similar']):
-                    is_dupl_of_all = False
-                    break
-            if is_dupl_of_all:
-                target_group = group
-                break
-            
-        if target_group is not None:
-            target_group.append(fact)
-        else:
-            groups.append([fact])
-
-    return [group for group in groups if(len(group) > 1)]
 
 def create_fact_groups(facts, threshold = 0.9):
     duplicate_groups = group_dupl_facts(facts, threshold)

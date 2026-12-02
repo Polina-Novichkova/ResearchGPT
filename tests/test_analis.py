@@ -201,9 +201,14 @@ def test_analyze_documents(monkeypatch):
 
     calls = []
 
+    responses = [
+        {"analyses": [response["analyses"][0]]},
+        {"analyses": [response["analyses"][1]]}
+    ]
+
     def fake_generate_response(prompt):
         calls.append(prompt)
-        return json.dumps(response)
+        return json.dumps(responses[len(calls) - 1])
 
     monkeypatch.setattr(
         analysis_agent,
@@ -213,10 +218,10 @@ def test_analyze_documents(monkeypatch):
 
     results = analysis_agent.analyze_documents(
         documents,
-        "How long did the mission last?"
+        ["How long did the mission last?"]
     )
 
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert len(results) == 2
 
     assert results[0].source_url == documents[0]["url"]

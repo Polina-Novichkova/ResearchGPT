@@ -21,7 +21,7 @@ def get_page_html(url: str):
         print('Загрузка страницы запрещена правилами robots.txt')
         return None
     try:
-        response = requests.get(url, timeout = 30)
+        response = requests.get(url, timeout = 10)
         response.raise_for_status()
         content_type = response.headers.get('Content-Type', '').lower()
         if 'text/html' not in content_type and 'application/xhtml+xml' not in content_type:
@@ -100,7 +100,7 @@ def extract_from_url(url: str):
 
 def run_extraction_agent(search_results: list[dict]) -> list[dict]:
     documents = []
-    for res in search_results:
+    for res in search_results[:5]:
         url = res.get('url')
         
         if not url:
@@ -110,4 +110,5 @@ def run_extraction_agent(search_results: list[dict]) -> list[dict]:
         
         if doc is not None:
             documents.append(doc)
+    print(f'Успешно извлечено документов: {len(documents)}')
     return documents
