@@ -162,3 +162,36 @@ def test_run_extraction_agent(monkeypatch):
 
     assert len(result) == 1
     assert result[0]["url"] == "https://example.com/good"
+
+def test_extract_main_text_invalid_json(monkeypatch):
+    def fake_extract(html, **kwargs):
+        return "{invalid json"
+
+    monkeypatch.setattr(
+        extraction.trafilatura,
+        "extract",
+        fake_extract
+    )
+
+    result = extraction.extract_main_text("<html></html>")
+
+    assert result is None
+
+
+def test_run_extraction_agent_skips_invalid_results(monkeypatch):
+    monkeypatch.setattr(
+        extraction,
+        "extract_from_url",
+        lambda url: {"url": url, "content": "Текст"}
+    )
+
+    search_results = [
+        None,
+        "invalid result",
+        {"url": "https://example.com/article"}
+    ]
+
+    result = extraction.run_extraction_agent(search_results)
+
+    assert len(result) == 1
+    assert result[0]["url"] == "https://example.com/article"

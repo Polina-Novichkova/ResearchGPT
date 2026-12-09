@@ -197,7 +197,29 @@ def test_group_dupl_facts(monkeypatch):
     assert fact_2 in groups[0]
     assert fact_3 not in groups[0]
 
+def test_group_dupl_facts_with_different_russian_units(monkeypatch):
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings",
+        lambda texts: np.tile([1.0, 0.0], (len(texts), 1))
+    )
 
+    fact_1 = make_fact(
+        "Расстояние составило 100 километров.",
+        source_url="https://example.com/one"
+    )
+
+    fact_2 = make_fact(
+        "Расстояние составило 100 миль.",
+        source_url="https://example.com/two"
+    )
+
+    groups = embedding_service.group_dupl_facts(
+        [fact_1, fact_2]
+    )
+
+    assert groups == []
+    
 def test_create_fact_groups(monkeypatch):
     monkeypatch.setattr(
         embedding_service,
@@ -231,7 +253,118 @@ def test_create_fact_groups(monkeypatch):
         "https://example.com/two"
     ]
 
+def test_create_fact_groups_removes_duplicate_urls(monkeypatch):
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings",
+        lambda texts: np.tile([1.0, 0.0], (len(texts), 1))
+    )
 
+    fact_1 = make_fact(
+        "The mission lasted 378 days.",
+        source_url="https://example.com/article"
+    )
+
+    fact_2 = make_fact(
+        "The crew spent 378 days on the mission.",
+        source_url="https://example.com/article"
+    )
+
+    groups = embedding_service.create_fact_groups([fact_1, fact_2])
+
+    assert len(groups) == 1
+    assert groups[0].source_urls == ["https://example.com/article"]
+
+def test_create_fact_groups_skips_empty_urls(monkeypatch):
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings",
+        lambda texts: np.tile([1.0, 0.0], (len(texts), 1))
+    )
+
+    fact_1 = make_fact(
+        "The mission lasted 378 days.",
+        source_url=""
+    )
+
+    fact_2 = make_fact(
+        "The crew spent 378 days on the mission.",
+        source_url="https://example.com/article"
+    )
+
+    groups = embedding_service.create_fact_groups([fact_1, fact_2])
+
+    assert len(groups) == 1
+    assert groups[0].source_urls == ["https://example.com/article"]
+       
 def test_empty_fact_list():
     assert embedding_service.group_dupl_facts([]) == []
     assert embedding_service.create_fact_groups([]) == []
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("100 километров", ["kilometer"]),
+        ("500 метров", ["meter"]),
+        ("20 миль", ["mile"]),
+        ("5 килограммов", ["kilogram"]),
+        ("300 граммов", ["gram"]),
+        ("2 недели", ["week"]),
+    ]
+)
+def test_extract_russian_units(text, expected):
+    assert embedding_service.extract_units(text) == expected
+
+@pytest.mark.parametrize(
+    "statement_1, statement_2",
+    [
+        ("Расстояние составило 100 километров.",
+         "Расстояние составило 100 миль."),
+        ("Расстояние составило 500 метров.",
+         "Расстояние составило 500 километров."),
+        ("Масса составила 300 граммов.",
+         "Масса составила 300 килограммов."),
+    ]
+)
+def test_compare_facts_with_different_russian_units(
+    monkeypatch,
+    statement_1,
+    statement_2
+):
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings",
+        lambda texts: np.array([[1.0, 0.0], [1.0, 0.0]])
+    )
+
+    fact_1 = make_fact(statement_1)
+    fact_2 = make_fact(statement_2)
+
+    result = embedding_service.compare_facts(fact_1, fact_2)
+
+    assert result["same_numbers"] is True
+    assert result["same_units"] is False
+    assert result["units_compatible"] is False
+    assert result["is_similar"] is False
+
+def test_create_fact_groups_normalizes_duplicate_urls(monkeypatch):
+    monkeypatch.setattr(
+        embedding_service,
+        "generate_embeddings",
+        lambda texts: np.tile([1.0, 0.0], (len(texts), 1))
+    )
+
+    fact_1 = make_fact(
+        "The mission lasted 378 days.",
+        source_url="https://example.com/article"
+    )
+
+    fact_2 = make_fact(
+        "The crew spent 378 days on the mission.",
+        source_url="https://example.com/article/"
+    )
+
+    groups = embedding_service.create_fact_groups([fact_1, fact_2])
+
+    assert len(groups) == 1
+    assert len(groups[0].source_urls) == 1

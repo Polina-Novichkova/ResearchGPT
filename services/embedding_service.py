@@ -33,9 +33,9 @@ def find_similar_facts(facts, threshold = 0.9):
         return []
     statements = [fact.statement for fact in facts]
     embeddings = generate_embeddings(statements)
-    
+
     pairs = find_similar_pairs(embeddings, threshold)
-    
+
     res = []
     for i, j, similarity in pairs:
         res.append({
@@ -48,7 +48,7 @@ def find_similar_facts(facts, threshold = 0.9):
 def extract_numbers(text: str):
     pattern = r'-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:[.,]\d+)?'
     numbers = re.findall(pattern, text)
-    
+
     normalized_numbers = []
     for number in numbers:
         if re.fullmatch(r'-?\d{1,3}(?:,\d{3})+(?:\.\d+)?', number):
@@ -67,61 +67,81 @@ def have_same_numbers(text_1: str, text_2: str) -> bool:
     return numbers_1 == numbers_2
 
 UNIT_ALIASES = {
-    # Время
+    # Р’СЂРµРјСЏ
     'day': 'day',
     'days': 'day',
-    'день': 'day',
-    'дня': 'day',
-    'дней': 'day',
+    'РґРµРЅСЊ': 'day',
+    'РґРЅСЏ': 'day',
+    'РґРЅРµР№': 'day',
 
     'week': 'week',
     'weeks': 'week',
 
     'month': 'month',
     'months': 'month',
-    'месяц': 'month',
-    'месяца': 'month',
-    'месяцев': 'month',
+    'РјРµСЃСЏС†': 'month',
+    'РјРµСЃСЏС†Р°': 'month',
+    'РјРµСЃСЏС†РµРІ': 'month',
 
     'year': 'year',
     'years': 'year',
-    'год': 'year',
-    'года': 'year',
-    'лет': 'year',
+    'РіРѕРґ': 'year',
+    'РіРѕРґР°': 'year',
+    'Р»РµС‚': 'year',
 
     'hour': 'hour',
     'hours': 'hour',
-    'час': 'hour',
-    'часа': 'hour',
-    'часов': 'hour',
+    'С‡Р°СЃ': 'hour',
+    'С‡Р°СЃР°': 'hour',
+    'С‡Р°СЃРѕРІ': 'hour',
 
     'minute': 'minute',
     'minutes': 'minute',
-    'минута': 'minute',
-    'минуты': 'minute',
-    'минут': 'minute',
+    'РјРёРЅСѓС‚Р°': 'minute',
+    'РјРёРЅСѓС‚С‹': 'minute',
+    'РјРёРЅСѓС‚': 'minute',
 
     'second': 'second',
     'seconds': 'second',
-    'секунда': 'second',
-    'секунды': 'second',
-    'секунд': 'second',
+    'СЃРµРєСѓРЅРґР°': 'second',
+    'СЃРµРєСѓРЅРґС‹': 'second',
+    'СЃРµРєСѓРЅРґ': 'second',
 
-    # Расстояние
+    'РЅРµРґРµР»СЏ': 'week',
+    'РЅРµРґРµР»Рё': 'week',
+    'РЅРµРґРµР»СЊ': 'week',
+
+    # Р Р°СЃСЃС‚РѕСЏРЅРёРµ
     'kilometer': 'kilometer',
     'kilometers': 'kilometer',
     'meter': 'meter',
     'meters': 'meter',
     'mile': 'mile',
     'miles': 'mile',
+    'РєРёР»РѕРјРµС‚СЂ': 'kilometer',
+    'РєРёР»РѕРјРµС‚СЂР°': 'kilometer',
+    'РєРёР»РѕРјРµС‚СЂРѕРІ': 'kilometer',
+    'РјРµС‚СЂ': 'meter',
+    'РјРµС‚СЂР°': 'meter',
+    'РјРµС‚СЂРѕРІ': 'meter',
+    'РјРёР»СЏ': 'mile',
+    'РјРёР»Рё': 'mile',
+    'РјРёР»СЊ': 'mile',
 
-    # Масса
+    # РњР°СЃСЃР°
     'kilogram': 'kilogram',
     'kilograms': 'kilogram',
     'gram': 'gram',
     'grams': 'gram',
+    'РєРёР»РѕРіСЂР°РјРј': 'kilogram',
+    'РєРёР»РѕРіСЂР°РјРјР°': 'kilogram',
+    'РєРёР»РѕРіСЂР°РјРјРѕРІ': 'kilogram',
 
-    # Площадь
+    'РіСЂР°РјРј': 'gram',
+    'РіСЂР°РјРјР°': 'gram',
+    'РіСЂР°РјРјРѕРІ': 'gram',
+
+    # РџР»РѕС‰Р°РґСЊ
     'square foot': 'square_foot',
     'square feet': 'square_foot',
     'square meter': 'square_meter',
@@ -129,7 +149,7 @@ UNIT_ALIASES = {
     'square kilometer': 'square_kilometer',
     'square kilometers': 'square_kilometer',
 
-    # Длина и углы
+    # Р”Р»РёРЅР° Рё СѓРіР»С‹
     'foot': 'foot',
     'feet': 'foot',
     'inch': 'inch',
@@ -137,24 +157,24 @@ UNIT_ALIASES = {
     'degree': 'degree',
     'degrees': 'degree',
 
-    # Количество людей
+    # РљРѕР»РёС‡РµСЃС‚РІРѕ Р»СЋРґРµР№
     'person': 'person',
     'people': 'person',
     'persons': 'person',
-    'человек': 'person',
+    'С‡РµР»РѕРІРµРє': 'person',
 
-    # Проценты
+    # РџСЂРѕС†РµРЅС‚С‹
     '%': 'percent',
     'percent': 'percent',
     'percents': 'percent',
 
-    # Валюта
-    'рубль': 'ruble',
-    'рубля': 'ruble',
-    'рублей': 'ruble',
-    'доллар': 'dollar',
-    'доллара': 'dollar',
-    'долларов': 'dollar'
+    # Р’Р°Р»СЋС‚Р°
+    'СЂСѓР±Р»СЊ': 'ruble',
+    'СЂСѓР±Р»СЏ': 'ruble',
+    'СЂСѓР±Р»РµР№': 'ruble',
+    'РґРѕР»Р»Р°СЂ': 'dollar',
+    'РґРѕР»Р»Р°СЂР°': 'dollar',
+    'РґРѕР»Р»Р°СЂРѕРІ': 'dollar'
 }
 
 
@@ -169,15 +189,21 @@ UNIT_PATTERN = re.compile(
     r'hours?|minutes?|seconds?|'
     r'inches|inch|feet|foot|degrees?|'
     r'people|persons?|person|'
-    r'рублей|рубля|рубль|'
-    r'долларов|доллара|доллар|'
-    r'человек|'
-    r'года|лет|год|'
-    r'месяцев|месяца|месяц|'
-    r'дней|день|дня|'
-    r'часов|часа|час|'
-    r'минут|минута|минуты|'
-    r'секунд|секунда|секунды|'
+    r'СЂСѓР±Р»РµР№|СЂСѓР±Р»СЏ|СЂСѓР±Р»СЊ|'
+    r'РґРѕР»Р»Р°СЂРѕРІ|РґРѕР»Р»Р°СЂР°|РґРѕР»Р»Р°СЂ|'
+    r'С‡РµР»РѕРІРµРє|'
+    r'РіРѕРґР°|Р»РµС‚|РіРѕРґ|'
+    r'РјРµСЃСЏС†РµРІ|РјРµСЃСЏС†Р°|РјРµСЃСЏС†|'
+    r'РґРЅРµР№|РґРµРЅСЊ|РґРЅСЏ|'
+    r'С‡Р°СЃРѕРІ|С‡Р°СЃР°|С‡Р°СЃ|'
+    r'РјРёРЅСѓС‚|РјРёРЅСѓС‚Р°|РјРёРЅСѓС‚С‹|'
+    r'СЃРµРєСѓРЅРґ|СЃРµРєСѓРЅРґР°|СЃРµРєСѓРЅРґС‹|'
+    r'РєРёР»РѕРјРµС‚СЂРѕРІ|РєРёР»РѕРјРµС‚СЂР°|РєРёР»РѕРјРµС‚СЂ|'
+    r'РјРµС‚СЂРѕРІ|РјРµС‚СЂР°|РјРµС‚СЂ|'
+    r'РјРёР»СЊ|РјРёР»Рё|РјРёР»СЏ|'
+    r'РєРёР»РѕРіСЂР°РјРјРѕРІ|РєРёР»РѕРіСЂР°РјРјР°|РєРёР»РѕРіСЂР°РјРј|'
+    r'РіСЂР°РјРјРѕРІ|РіСЂР°РјРјР°|РіСЂР°РјРј|'
+    r'РЅРµРґРµР»СЊ|РЅРµРґРµР»Рё|РЅРµРґРµР»СЏ|'
     r'%'
     r')(?!\w)',
     re.IGNORECASE
@@ -195,13 +221,13 @@ def extract_units(text: str):
 def have_same_units(text_1: str, text_2: str) -> bool:
     units_1 = extract_units(text_1)
     units_2 = extract_units(text_2)
-    
+
     return units_1 == units_2
 
 def have_same_event_context(context_1: str, context_2: str) -> bool:
     context_1 = " ".join(context_1.lower().split())
     context_2 = " ".join(context_2.lower().split())
-    
+
     if not context_1 or not context_2:
         return False
     return context_1 == context_2
@@ -300,10 +326,10 @@ def group_dupl_facts(facts, threshold=0.9):
         for group in groups
         if len(group) > 1
     ]
-  
+
 def find_dupl_cand(facts, threshold = 0.9):
     duplicates = []
-    
+
     for i in range(len(facts)):
         for j in range(i + 1, len(facts)):
             comparison = compare_facts(facts[i], facts[j], threshold)
@@ -318,20 +344,25 @@ def find_dupl_cand(facts, threshold = 0.9):
 def create_fact_groups(facts, threshold = 0.9):
     duplicate_groups = group_dupl_facts(facts, threshold)
     fact_groups = []
-    
+
     for group in duplicate_groups:
         source_urls = []
+        normalized_urls = set()
+
         for fact in group:
             url = fact.source_url.strip()
-            if url and url not in source_urls:
+            normalized_url = url.rstrip('/')
+
+            if normalized_url and normalized_url not in normalized_urls:
                 source_urls.append(url)
-        
+                normalized_urls.add(normalized_url)
+
         fact_group = FactGroup(
             statement = group[0].statement,
             facts = group,
             source_urls = source_urls,
             event_context = group[0].event_context
         )
-        
+
         fact_groups.append(fact_group)
     return fact_groups

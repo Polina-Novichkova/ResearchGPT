@@ -288,6 +288,16 @@ def test_synchronize_sources_are_unique():
         'https://two.com'
     ]
 
+def test_same_domain_does_not_count_as_independent_sources():
+    result = make_result([
+        make_evidence('https://example.com/article-1'),
+        make_evidence('https://www.example.com/article-2')
+    ])
+
+    va.synchronize_verification_status(result)
+
+    assert result.status == 'partially_verified'
+    assert len(result.supporting_sources) == 2
 
 # --------------------------------------------------
 # VERIFY FACT
@@ -420,6 +430,52 @@ def test_run_verification_agent_summary(monkeypatch):
         + summary.insufficient_sources_count
         == summary.total_facts
     )
+
+
+
+def test_run_verification_agent_limit_applies_after_deduplication(monkeypatch):
+    first_fact = make_fact()
+
+    second_fact = va.Fact(
+        statement='Вторая уникальная новость',
+        evidence='Второе доказательство',
+        source_url='https://second.com',
+        event_context='Второе событие'
+    )
+
+    third_fact = va.Fact(
+        statement='Третья уникальная новость',
+        evidence='Третье доказательство',
+        source_url='https://third.com',
+        event_context='Третье событие'
+    )
+
+    facts = [
+        first_fact,
+        make_fact(),
+        second_fact,
+        third_fact
+    ]
+
+    monkeypatch.setattr(va, 'MAX_FACTS_TO_VERIFY', 3)
+
+    verified_facts = []
+
+    def fake_verify(fact, documents):
+        verified_facts.append(fact)
+        return make_result()
+
+    monkeypatch.setattr(va, 'find_verification_sources', lambda fact: [])
+    monkeypatch.setattr(va, 'extract_verification_documents', lambda sources: [])
+    monkeypatch.setattr(va, 'verify_fact', fake_verify)
+
+    summary = va.run_verification_agent(facts)
+
+    assert len(verified_facts) == 3
+    assert summary.total_facts == 3
+    assert verified_facts == [first_fact, second_fact, third_fact]
+
+
 
 def test_run_verification_agent_keeps_errors(monkeypatch):
     fact = va.Fact(

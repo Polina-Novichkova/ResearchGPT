@@ -28,8 +28,11 @@ def remove_duplicates(results):
     seen_urls = set()
     
     for res in results:
+        if not isinstance(res, dict):
+            continue
+
         url = res.get('url', '').strip()
-        
+            
         if not url:
             continue
         
@@ -45,12 +48,23 @@ def remove_duplicates(results):
 
 def search_multiple_queries(subquestions: list[str], max_queries: int = 3) -> list[dict]:
     all_res = []
+
     with ThreadPoolExecutor(max_workers=3) as executor:
         responses = executor.map(search_web, subquestions[:max_queries])
+
         for response in responses:
-            if response is None:
+            if not isinstance(response, dict):
                 continue
-            response = response['results']
-            all_res.extend(response)
+
+            results = response.get('results')
+
+            if not isinstance(results, list):
+                continue
+
+            all_res.extend(
+                result for result in results
+                if isinstance(result, dict)
+            )
+
     all_res = remove_duplicates(all_res)
     return all_res

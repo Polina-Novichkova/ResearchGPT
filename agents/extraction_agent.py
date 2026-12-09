@@ -10,7 +10,9 @@ def check_robots(url: str):
     rp = urllib.robotparser.RobotFileParser()
     rp.set_url(robots_url)
     try:
-        rp.read()
+        response = requests.get(robots_url, timeout=10)
+        response.raise_for_status()
+        rp.parse(response.text.splitlines())
     except Exception as error:
         print(f'Ошибка при чтении robots.txt: {error}')
         return False
@@ -28,7 +30,7 @@ def get_page_html(url: str):
             print('Данный ресурс не является HTML-страницей')
             return None
         return response.text
-    
+
     except requests.exceptions.Timeout:
         print(f"Превышено время ожидания ответа от сервера")
         return None
@@ -44,13 +46,16 @@ def get_page_html(url: str):
 
 def extract_main_text(html: str):
     res = trafilatura.extract(
-        html, 
+        html,
         output_format = "json",
         with_metadata = True
     )
-    if res is None or not res:
+    if res is None:
         return None
-    data = json.loads(res)
+    try:
+        data = json.loads(res)
+    except json.JSONDecodeError:
+        return None
     return data
 
 def clean_text(text: str):
@@ -64,8 +69,8 @@ def clean_text(text: str):
             seen.add(clean_t)
             clean_paragr.append(clean_t)
     clean_paragr = "\n\n".join(clean_paragr)
-    return clean_paragr 
-    
+    return clean_paragr
+
 def extract_from_url(url: str):
     html = get_page_html(url)
     if html is None:
@@ -76,17 +81,17 @@ def extract_from_url(url: str):
     parsed = urlparse(url)
     title = result.get('title')
     content = result.get('text')
-    
+
     published_date = result.get('date')
     source = result.get('hostname') or parsed.netloc
     author = result.get('author')
-    if not content: 
+    if not content:
         return None
     content = clean_text(content)
-    
+
     if not content or len(content) < 100:
         return None
-        
+
     document = {
         'title': title,
         'url': url,
@@ -95,19 +100,22 @@ def extract_from_url(url: str):
         'author': author,
         'content': content
     }
-    
+
     return document
 
 def run_extraction_agent(search_results: list[dict]) -> list[dict]:
     documents = []
     for res in search_results[:5]:
+        if not isinstance(res, dict):
+            continue
+
         url = res.get('url')
-        
+
         if not url:
             continue
-        
+
         doc = extract_from_url(url)
-        
+
         if doc is not None:
             documents.append(doc)
     print(f'Успешно извлечено документов: {len(documents)}')

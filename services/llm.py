@@ -1,11 +1,11 @@
 import ollama
 import time
-from core.config import OLLAMA_MODEL
+from core.config import OLLAMA_MODEL, OLLAMA_BASE_URL
 
 
 def get_llm_client():
     return ollama.Client(
-        host="http://localhost:11434"
+        host=OLLAMA_BASE_URL
     )
 
 
