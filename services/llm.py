@@ -1,11 +1,25 @@
-import ollama
+
 import time
-from core.config import OLLAMA_MODEL, OLLAMA_BASE_URL
+from openai import OpenAI
+
+from core.config import (
+    OLLAMA_MODEL,
+    OLLAMA_BASE_URL,
+    USE_HEADROOM,
+    HEADROOM_BASE_URL
+)
 
 
 def get_llm_client():
-    return ollama.Client(
-        host=OLLAMA_BASE_URL
+    base_url = (
+        HEADROOM_BASE_URL
+        if USE_HEADROOM
+        else f"{OLLAMA_BASE_URL.rstrip('/')}/v1"
+    )
+
+    return OpenAI(
+        base_url=base_url,
+        api_key="ollama"
     )
 
 
@@ -16,7 +30,7 @@ def get_model_name() -> str:
 def generate_response(prompt: str, json_mode: bool = True, num_predict: int = 1200) -> str:
     client = get_llm_client()
 
-    print("Отправляем запрос в Ollama...")
+    print("Отправляем запрос в Ollama через Headroom..." if USE_HEADROOM else "Отправляем запрос в Ollama...")
 
     start_time = time.perf_counter()
 
@@ -25,47 +39,40 @@ def generate_response(prompt: str, json_mode: bool = True, num_predict: int = 12
         "messages": [
             {"role": "user", "content": prompt}
         ],
-        "think": False,
-        "options": {
-            "num_predict": num_predict,
-            "repeat_penalty": 1.1,
-            "repeat_last_n": 128
+        "max_tokens": num_predict,
+        "extra_body": {
+            "think": False,
+            "options": {
+                "repeat_penalty": 1.1,
+                "repeat_last_n": 128
+            }
         }
     }
 
     if json_mode:
-        params["format"] = "json"
+        params["response_format"] = {"type": "json_object"}
 
-    response = client.chat(**params)
+    response = client.chat.completions.create(**params)
 
     duration = time.perf_counter() - start_time
 
-    message = response["message"]
-    content = message.get("content", "")
-    thinking = message.get("thinking") or ""
+    message = response.choices[0].message
+    content = message.content or ""
 
     print(f"Общее время: {duration:.2f} сек.")
     print("Длина основного ответа:", len(content))
-    print("Длина thinking:", len(thinking))
-    print("Завершение:", response.get("done_reason"))
+    print("Завершение:", response.choices[0].finish_reason)
 
-    # Диагностика производительности
-    prompt_tokens = response.get("prompt_eval_count", 0)
-    generated_tokens = response.get("eval_count", 0)
+    usage = response.usage
 
-    prompt_duration = response.get("prompt_eval_duration", 0) / 1e9
-    generation_duration = response.get("eval_duration", 0) / 1e9
-    load_duration = response.get("load_duration", 0) / 1e9
+    prompt_tokens = usage.prompt_tokens if usage else 0
+    generated_tokens = usage.completion_tokens if usage else 0
 
     print("\n--- Производительность модели ---")
     print(f"Токенов во входном запросе: {prompt_tokens}")
     print(f"Токенов в ответе: {generated_tokens}")
-    print(f"Обработка запроса: {prompt_duration:.2f} сек.")
-    print(f"Генерация ответа: {generation_duration:.2f} сек.")
-    print(f"Загрузка модели: {load_duration:.2f} сек.")
 
-    if generation_duration > 0:
-        speed = generated_tokens / generation_duration
-        print(f"Скорость генерации: {speed:.2f} токенов/сек.")
+    if duration > 0:
+        print(f"Средняя скорость с учётом обработки: {generated_tokens / duration:.2f} токенов/сек.")
 
     return content

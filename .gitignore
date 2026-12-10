@@ -11,3 +11,6 @@ __pycache__/
 .vscode/
 
 *.log
+
+# Graphify generated files
+graphify-out/
