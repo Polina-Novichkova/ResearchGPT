@@ -64,6 +64,29 @@ def test_evaluate_research_returns_research_evaluation(monkeypatch):
     assert result.evaluations[0].status == 'sufficient'
     assert 'Влияние ИИ на образование' in captured['prompt']
 
+def test_evaluate_research_handles_wrapped_response(monkeypatch):
+    response = {
+        'ResearchEvaluation': {
+            'evaluations': [],
+            'is_complete': False
+        }
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response)
+    )
+
+    result = self_correction_agent.evaluate_research(
+        ['Подвопрос'],
+        [],
+        SimpleNamespace(results=[])
+    )
+
+    assert isinstance(result, self_correction_agent.ResearchEvaluation)
+    assert result.evaluations == []
+    assert result.is_complete is False
 
 def test_evaluate_research_handles_insufficient_information(monkeypatch):
     response = {

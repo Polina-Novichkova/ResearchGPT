@@ -768,3 +768,146 @@ def test_build_workflow_runs_correction_cycle(monkeypatch):
     assert result['verification'].verified_count == 2
     assert result['report'] == '# Итоговый отчёт'
 
+def test_self_correction_node(monkeypatch):
+    from core import workflow
+    from agents.self_correction_agent import (
+        ResearchEvaluation,
+        SubquestionEvaluation
+    )
+    from types import SimpleNamespace
+
+    expected_evaluation = ResearchEvaluation(
+        evaluations=[
+            SubquestionEvaluation(
+                subquestion='Влияние ИИ',
+                status='sufficient',
+                explanation='Информации достаточно'
+            )
+        ],
+        is_complete=True
+    )
+
+    captured = {}
+
+    def fake_evaluate(subquestions, analyses, verification):
+        captured['subquestions'] = subquestions
+        captured['analyses'] = analyses
+        captured['verification'] = verification
+        return expected_evaluation
+
+    monkeypatch.setattr(
+        workflow,
+        'evaluate_research',
+        fake_evaluate
+    )
+
+    state = {
+        'plan': SimpleNamespace(subquestions=['Влияние ИИ']),
+        'analyses': ['Результаты анализа'],
+        'verification': 'Результаты проверки'
+    }
+
+    result = workflow.self_correction_node(state)
+
+    assert captured['subquestions'] == ['Влияние ИИ']
+    assert captured['analyses'] == ['Результаты анализа']
+    assert captured['verification'] == 'Результаты проверки'
+    assert result['evaluation'] == expected_evaluation
+
+def test_correction_search_node(monkeypatch):
+    from core import workflow
+    from agents.self_correction_agent import (
+        ResearchEvaluation,
+        SubquestionEvaluation
+    )
+
+    evaluation = ResearchEvaluation(
+        evaluations=[
+            SubquestionEvaluation(
+                subquestion='Первый вопрос',
+                status='insufficient',
+                explanation='Не хватает данных',
+                additional_queries=['Дополнительный поиск', 'Общий запрос']
+            ),
+            SubquestionEvaluation(
+                subquestion='Второй вопрос',
+                status='insufficient',
+                explanation='Не хватает данных',
+                additional_queries=['Общий запрос']
+            ),
+            SubquestionEvaluation(
+                subquestion='Третий вопрос',
+                status='sufficient',
+                explanation='Данных достаточно',
+                additional_queries=['Лишний запрос']
+            )
+        ],
+        is_complete=False
+    )
+
+    expected_results = [{'url': 'https://example.com/new'}]
+    captured = {}
+
+    def fake_search(topic, queries, include_topic=True):
+        captured['topic'] = topic
+        captured['queries'] = queries
+        captured['include_topic'] = include_topic
+        return expected_results
+
+    monkeypatch.setattr(
+        workflow,
+        'run_search_agent',
+        fake_search
+    )
+
+    state = {
+        'topic': 'Искусственный интеллект',
+        'evaluation': evaluation,
+        'iteration_count': 0
+    }
+
+    result = workflow.correction_search_node(state)
+
+    assert captured['topic'] == 'Искусственный интеллект'
+    assert captured['queries'] == [
+        'Дополнительный поиск',
+        'Общий запрос'
+    ]
+    assert captured['include_topic'] is False
+    assert result['search_results'] == expected_results
+    assert result['iteration_count'] == 1
+
+def test_route_after_correction(monkeypatch):
+    from core import workflow
+    from agents.self_correction_agent import (
+        ResearchEvaluation,
+        SubquestionEvaluation
+    )
+
+    evaluation = ResearchEvaluation(
+        evaluations=[
+            SubquestionEvaluation(
+                subquestion='Влияние ИИ',
+                status='insufficient',
+                explanation='Не хватает данных',
+                additional_queries=['Дополнительный запрос']
+            )
+        ],
+        is_complete=False
+    )
+
+    state = {
+        'evaluation': evaluation,
+        'iteration_count': 0
+    }
+
+    assert workflow.route_after_correction(state) == 'correction_search'
+
+    state['iteration_count'] = workflow.MAX_CORRECTION_ITERATIONS
+
+    assert workflow.route_after_correction(state) == 'report'
+
+    evaluation.is_complete = True
+    state['iteration_count'] = 0
+
+    assert workflow.route_after_correction(state) == 'report'
