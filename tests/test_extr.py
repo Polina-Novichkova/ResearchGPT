@@ -195,3 +195,84 @@ def test_run_extraction_agent_skips_invalid_results(monkeypatch):
 
     assert len(result) == 1
     assert result[0]["url"] == "https://example.com/article"
+    
+
+def test_run_extraction_agent_respects_limit(monkeypatch):
+    captured_urls = []
+
+    def fake_extract(url):
+        captured_urls.append(url)
+        return {"url": url, "content": "Текст"}
+
+    monkeypatch.setattr(
+        extraction,
+        "extract_from_url",
+        fake_extract
+    )
+
+    search_results = [
+        {"url": f"https://example.com/{i}"}
+        for i in range(8)
+    ]
+
+    result = extraction.run_extraction_agent(search_results)
+
+    assert len(captured_urls) == 5
+    assert len(result) == 5
+
+
+def test_run_extraction_agent_skips_invalid_urls(monkeypatch):
+    captured_urls = []
+
+    def fake_extract(url):
+        captured_urls.append(url)
+        return {"url": url, "content": "Текст"}
+
+    monkeypatch.setattr(
+        extraction,
+        "extract_from_url",
+        fake_extract
+    )
+
+    search_results = [
+        {"url": None},
+        {"url": 123},
+        {"url": ""},
+        {"url": "   "},
+        {"url": "https://example.com/article"}
+    ]
+
+    result = extraction.run_extraction_agent(search_results)
+
+    assert captured_urls == ["https://example.com/article"]
+    assert len(result) == 1
+
+
+def test_extract_main_text_invalid_structure(monkeypatch):
+    monkeypatch.setattr(
+        extraction.trafilatura,
+        "extract",
+        lambda html, **kwargs: "[]"
+    )
+
+    result = extraction.extract_main_text("<html></html>")
+
+    assert result is None
+
+
+def test_extract_from_url_invalid_content_type(monkeypatch):
+    monkeypatch.setattr(
+        extraction,
+        "get_page_html",
+        lambda url: "<html></html>"
+    )
+    monkeypatch.setattr(
+        extraction,
+        "extract_main_text",
+        lambda html: {"text": 123}
+    )
+
+    result = extraction.extract_from_url("https://example.com")
+
+    assert result is None
+

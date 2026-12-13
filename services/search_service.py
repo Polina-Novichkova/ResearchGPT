@@ -46,25 +46,48 @@ def remove_duplicates(results):
             
     return unique_res
 
-def search_multiple_queries(subquestions: list[str], max_queries: int = 3) -> list[dict]:
-    all_res = []
+
+def search_multiple_queries(
+    subquestions: list[str],
+    max_queries: int | None = None
+) -> list[dict]:
+    results_by_query = []
+
+    queries = (
+        subquestions
+        if max_queries is None
+        else subquestions[:max_queries]
+    )
 
     with ThreadPoolExecutor(max_workers=3) as executor:
-        responses = executor.map(search_web, subquestions[:max_queries])
+        responses = executor.map(search_web, queries)
 
         for response in responses:
             if not isinstance(response, dict):
+                results_by_query.append([])
                 continue
 
             results = response.get('results')
 
             if not isinstance(results, list):
+                results_by_query.append([])
                 continue
 
-            all_res.extend(
+            results_by_query.append([
                 result for result in results
                 if isinstance(result, dict)
-            )
+            ])
 
-    all_res = remove_duplicates(all_res)
-    return all_res
+    all_res = []
+
+    max_results = max(
+        (len(results) for results in results_by_query),
+        default=0
+    )
+
+    for i in range(max_results):
+        for results in results_by_query:
+            if i < len(results):
+                all_res.append(results[i])
+
+    return remove_duplicates(all_res)

@@ -3,7 +3,7 @@ from typing import Literal
 from agents.analysis_agent import CombineAnalysis
 from agents.verification_agent import VerificationSummary
 from services.llm import generate_response
-import json 
+import json
 
 class SubquestionEvaluation(BaseModel):
     subquestion: str
@@ -99,4 +99,31 @@ def evaluate_research(
         data = data['ResearchEvaluation']
 
     evaluation = ResearchEvaluation.model_validate(data)
+    if len(evaluation.evaluations) != len(subquestions):
+        raise ValueError(
+            'Количество оценок не совпадает с количеством подвопросов'
+        )
+
+    if [item.subquestion for item in evaluation.evaluations] != subquestions:
+        raise ValueError(
+            'Формулировки оценок не совпадают с исходными подвопросами'
+        )
+
+    expected_is_complete = all(
+        item.status == 'sufficient'
+        for item in evaluation.evaluations
+    )
+
+    if evaluation.is_complete != expected_is_complete:
+        raise ValueError(
+            'is_complete не соответствует статусам оценок'
+    )
+
+    for item in evaluation.evaluations:
+        if item.status == 'insufficient':
+            if not item.missing_information or not item.additional_queries:
+                raise ValueError(
+                    'Для недостаточного подвопроса необходимо указать '
+                    'недостающую информацию и дополнительные запросы'
+                )
     return evaluation

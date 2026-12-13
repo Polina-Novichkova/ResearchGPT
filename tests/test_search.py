@@ -233,3 +233,67 @@ def test_search_web_returns_none_after_retries(monkeypatch):
 
     assert result is None
     assert len(attempts) == 2
+
+def test_search_multiple_queries_uses_all_queries_by_default(monkeypatch):
+    captured_queries = []
+
+    def fake_search(query, max_res=3):
+        captured_queries.append(query)
+        return {
+            "results": [
+                {"url": f"https://example.com/{query}"}
+            ]
+        }
+
+    monkeypatch.setattr(
+        search_service,
+        "search_web",
+        fake_search
+    )
+
+    queries = [
+        "topic",
+        "question1",
+        "question2",
+        "question3",
+        "question4",
+        "question5"
+    ]
+
+    result = search_service.search_multiple_queries(queries)
+
+    assert len(captured_queries) == 6
+    assert set(captured_queries) == set(queries)
+    assert len(result) == 6
+
+
+def test_search_multiple_queries_interleaves_results(monkeypatch):
+    def fake_search(query, max_res=3):
+        return {
+            "results": [
+                {"url": f"https://example.com/{query}/{i}"}
+                for i in range(3)
+            ]
+        }
+
+    monkeypatch.setattr(
+        search_service,
+        "search_web",
+        fake_search
+    )
+
+    result = search_service.search_multiple_queries(
+        ["query1", "query2", "query3"]
+    )
+
+    assert [item["url"] for item in result] == [
+        "https://example.com/query1/0",
+        "https://example.com/query2/0",
+        "https://example.com/query3/0",
+        "https://example.com/query1/1",
+        "https://example.com/query2/1",
+        "https://example.com/query3/1",
+        "https://example.com/query1/2",
+        "https://example.com/query2/2",
+        "https://example.com/query3/2"
+    ]

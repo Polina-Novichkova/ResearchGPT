@@ -1,6 +1,5 @@
-
 import pytest
-
+from agents.verification_agent import VerificationResult
 from agents import verification_agent as va
 
 
@@ -499,3 +498,231 @@ def test_run_verification_agent_keeps_errors(monkeypatch):
     assert len(summary.results) == 1
     assert summary.results[0].original_statement == fact.statement
     assert summary.results[0].status == 'unverified'
+
+def test_find_verification_sources_respects_limit(monkeypatch):
+    fact = make_fact()
+
+    search_results = [
+        {
+            'url': f'https://source{i}.com/article',
+            'title': f'Article {i}',
+            'content': f'Unique content {i}',
+            'score': 1.0 - i * 0.1
+        }
+        for i in range(5)
+    ]
+
+    monkeypatch.setattr(
+        va,
+        'search_multiple_queries',
+        lambda queries, max_queries: search_results
+    )
+
+    result = va.find_verification_sources(fact)
+
+    assert len(result) == va.MAX_VERIFICATION_SOURCES
+    assert [
+        item['url'] for item in result
+    ] == [
+        'https://source0.com/article',
+        'https://source1.com/article',
+        'https://source2.com/article'
+    ]
+
+def test_find_verification_sources_removes_duplicate_titles(monkeypatch):
+    search_results = [
+        {
+            'url': 'https://one.com/article',
+            'title': 'Same article title',
+            'content': 'First article content',
+            'score': 1.0
+        },
+        {
+            'url': 'https://two.com/article',
+            'title': 'Same article title',
+            'content': 'Second article content',
+            'score': 0.9
+        },
+        {
+            'url': 'https://three.com/article',
+            'title': 'Another article',
+            'content': 'Third article content',
+            'score': 0.8
+        }
+    ]
+
+    monkeypatch.setattr(
+        va,
+        'search_multiple_queries',
+        lambda queries, max_queries: search_results
+    )
+
+    result = va.find_verification_sources(make_fact())
+
+    assert len(result) == 2
+    assert result[0]['url'] == 'https://one.com/article'
+    assert result[1]['url'] == 'https://three.com/article'
+    
+def test_find_verification_sources_removes_similar_content(monkeypatch):
+    first_content = 'A' * 250
+    second_content = 'A' * 245 + 'B' * 5
+
+    search_results = [
+        {
+            'url': 'https://one.com/article',
+            'title': 'First article',
+            'content': first_content,
+            'score': 1.0
+        },
+        {
+            'url': 'https://two.com/article',
+            'title': 'Second article',
+            'content': second_content,
+            'score': 0.9
+        },
+        {
+            'url': 'https://three.com/article',
+            'title': 'Third article',
+            'content': 'C' * 250,
+            'score': 0.8
+        }
+    ]
+
+    monkeypatch.setattr(
+        va,
+        'search_multiple_queries',
+        lambda queries, max_queries: search_results
+    )
+
+    result = va.find_verification_sources(make_fact())
+
+    assert len(result) == 2
+    assert result[0]['url'] == 'https://one.com/article'
+    assert result[1]['url'] == 'https://three.com/article'
+    
+def test_verify_fact_respects_total_document_chars_limit(monkeypatch):
+    captured_prompt = {}
+
+    def fake_generate_response(prompt):
+        captured_prompt['prompt'] = prompt
+        return VerificationResult(
+            original_statement='Test statement',
+            status='unverified',
+            explanation='Недостаточно подтверждений',
+            evidence=[]
+        ).model_dump_json()
+
+    monkeypatch.setattr(va, 'generate_response', fake_generate_response)
+
+    documents = [
+        {
+            'url': f'https://source{i}.com/article',
+            'content': char * 5000
+        }
+        for i, char in enumerate('ABCD')
+    ]
+
+    va.verify_fact(make_fact(), documents)
+
+    prompt = captured_prompt['prompt']
+
+    assert 'A' * 5000 in prompt
+    assert 'B' * 5000 in prompt
+    assert 'C' * 5000 in prompt
+    assert 'D' * 5000 not in prompt
+
+def test_verify_fact_respects_per_document_chars_limit(monkeypatch):
+    captured_prompt = {}
+
+    def fake_generate_response(prompt):
+        captured_prompt['prompt'] = prompt
+        return VerificationResult(
+            original_statement='Test statement',
+            status='unverified',
+            explanation='Недостаточно подтверждений',
+            evidence=[]
+        ).model_dump_json()
+
+    monkeypatch.setattr(va, 'generate_response', fake_generate_response)
+
+    documents = [
+        {
+            'url': 'https://source.com/article',
+            'content': 'A' * 6000
+        }
+    ]
+
+    va.verify_fact(make_fact(), documents)
+
+    prompt = captured_prompt['prompt']
+
+    assert 'A' * 5000 in prompt
+    assert 'A' * 5001 not in prompt
+    
+def test_validate_evidence_rejects_unknown_source_url():
+    result = make_result()
+
+    result.evidence = [
+        make_evidence(
+            source_url='https://unknown.com/article',
+            evidence='This exact quote exists in the document.'
+        )
+    ]
+
+    documents = [
+        {
+            'url': 'https://known.com/article',
+            'content': 'This exact quote exists in the document.'
+        }
+    ]
+
+    validated = va.validate_verification_evidence(
+        result,
+        documents,
+        'https://original.com/article'
+    )
+
+    assert validated.evidence == []
+
+def test_synchronize_insufficient_sources_without_evidence():
+    result = make_result()
+    result.status = 'insufficient_sources'
+    result.supporting_sources = ['https://source.com/article']
+    result.contradicting_sources = ['https://other.com/article']
+    result.evidence = []
+
+    synchronized = va.synchronize_verification_status(result)
+
+    assert synchronized.status == 'insufficient_sources'
+    assert synchronized.supporting_sources == []
+    assert synchronized.contradicting_sources == []
+
+def test_run_verification_agent_handles_invalid_llm_response(monkeypatch):
+    monkeypatch.setattr(
+        va,
+        'find_verification_sources',
+        lambda fact: [{'url': 'https://other.com/article'}]
+    )
+
+    monkeypatch.setattr(
+        va,
+        'extract_verification_documents',
+        lambda sources: [
+            {
+                'url': 'https://other.com/article',
+                'content': 'Some verification content.'
+            }
+        ]
+    )
+
+    monkeypatch.setattr(
+        va,
+        'generate_response',
+        lambda prompt: 'invalid json'
+    )
+
+    result = va.run_verification_agent([make_fact()])
+
+    assert result.total_facts == 1
+    assert len(result.results) == 1
+    assert result.results[0].status == 'unverified'

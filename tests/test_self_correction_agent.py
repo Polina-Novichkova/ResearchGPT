@@ -67,8 +67,16 @@ def test_evaluate_research_returns_research_evaluation(monkeypatch):
 def test_evaluate_research_handles_wrapped_response(monkeypatch):
     response = {
         'ResearchEvaluation': {
-            'evaluations': [],
-            'is_complete': False
+            'evaluations': [
+                {
+                    'subquestion': 'Подвопрос',
+                    'status': 'sufficient',
+                    'explanation': 'Информации достаточно',
+                    'missing_information': [],
+                    'additional_queries': []
+                }
+            ],
+            'is_complete': True
         }
     }
 
@@ -85,8 +93,8 @@ def test_evaluate_research_handles_wrapped_response(monkeypatch):
     )
 
     assert isinstance(result, self_correction_agent.ResearchEvaluation)
-    assert result.evaluations == []
-    assert result.is_complete is False
+    assert result.is_complete is True
+    assert len(result.evaluations) == 1
 
 def test_evaluate_research_handles_insufficient_information(monkeypatch):
     response = {
@@ -158,6 +166,167 @@ def test_evaluate_research_raises_error_for_invalid_structure(monkeypatch):
     with pytest.raises(ValidationError):
         self_correction_agent.evaluate_research(
             ['Подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_missing_evaluations(monkeypatch):
+    response = {
+        'evaluations': [],
+        'is_complete': False
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Первый подвопрос', 'Второй подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_changed_subquestion(monkeypatch):
+    response = {
+        'evaluations': [
+            {
+                'subquestion': 'Изменённая формулировка',
+                'status': 'sufficient',
+                'explanation': 'Информации достаточно',
+                'missing_information': [],
+                'additional_queries': []
+            }
+        ],
+        'is_complete': True
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response, ensure_ascii=False)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Исходный подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_inconsistent_is_complete(monkeypatch):
+    response = {
+        'evaluations': [
+            {
+                'subquestion': 'Первый подвопрос',
+                'status': 'insufficient',
+                'explanation': 'Недостаточно информации',
+                'missing_information': ['Дополнительные данные'],
+                'additional_queries': ['Дополнительный поиск']
+            }
+        ],
+        'is_complete': True
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response, ensure_ascii=False)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Первый подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_extra_evaluations(monkeypatch):
+    response = {
+        'evaluations': [
+            {
+                'subquestion': 'Первый подвопрос',
+                'status': 'sufficient',
+                'explanation': 'Информации достаточно',
+                'missing_information': [],
+                'additional_queries': []
+            },
+            {
+                'subquestion': 'Второй подвопрос',
+                'status': 'sufficient',
+                'explanation': 'Информации достаточно',
+                'missing_information': [],
+                'additional_queries': []
+            }
+        ],
+        'is_complete': True
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response, ensure_ascii=False)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Первый подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_insufficient_without_queries(monkeypatch):
+    response = {
+        'evaluations': [
+            {
+                'subquestion': 'Первый подвопрос',
+                'status': 'insufficient',
+                'explanation': 'Информации недостаточно',
+                'missing_information': [],
+                'additional_queries': []
+            }
+        ],
+        'is_complete': False
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response, ensure_ascii=False)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Первый подвопрос'],
+            [],
+            SimpleNamespace(results=[])
+        )
+
+def test_evaluate_research_rejects_false_is_complete(monkeypatch):
+    response = {
+        'evaluations': [
+            {
+                'subquestion': 'Первый подвопрос',
+                'status': 'sufficient',
+                'explanation': 'Информации достаточно',
+                'missing_information': [],
+                'additional_queries': []
+            }
+        ],
+        'is_complete': False
+    }
+
+    monkeypatch.setattr(
+        self_correction_agent,
+        'generate_response',
+        lambda prompt: json.dumps(response, ensure_ascii=False)
+    )
+
+    with pytest.raises(ValueError):
+        self_correction_agent.evaluate_research(
+            ['Первый подвопрос'],
             [],
             SimpleNamespace(results=[])
         )

@@ -56,6 +56,8 @@ def extract_main_text(html: str):
         data = json.loads(res)
     except json.JSONDecodeError:
         return None
+    if not isinstance(data, dict):
+        return None
     return data
 
 def clean_text(text: str):
@@ -71,25 +73,32 @@ def clean_text(text: str):
     clean_paragr = "\n\n".join(clean_paragr)
     return clean_paragr
 
+
 def extract_from_url(url: str):
     html = get_page_html(url)
+
     if html is None:
         return None
+
     result = extract_main_text(html)
-    if result is None:
+
+    if not isinstance(result, dict):
         return None
+
     parsed = urlparse(url)
+
     title = result.get('title')
     content = result.get('text')
-
     published_date = result.get('date')
     source = result.get('hostname') or parsed.netloc
     author = result.get('author')
-    if not content:
+
+    if not isinstance(content, str) or not content.strip():
         return None
+
     content = clean_text(content)
 
-    if not content or len(content) < 100:
+    if len(content) < 100:
         return None
 
     document = {
@@ -103,6 +112,7 @@ def extract_from_url(url: str):
 
     return document
 
+
 def run_extraction_agent(search_results: list[dict]) -> list[dict]:
     documents = []
     for res in search_results[:5]:
@@ -111,9 +121,10 @@ def run_extraction_agent(search_results: list[dict]) -> list[dict]:
 
         url = res.get('url')
 
-        if not url:
+        if not isinstance(url, str) or not url.strip():
             continue
 
+        url = url.strip()
         doc = extract_from_url(url)
 
         if doc is not None:

@@ -3,7 +3,7 @@ from typing import Literal
 from services.llm import generate_response
 
 MAX_DOCUMENT_CHARS = 2500
-MAX_DOCUMENTS = 2
+MAX_DOCUMENTS = 5
 
 class Fact(BaseModel):
     statement: str = Field(min_length = 1)
@@ -16,13 +16,13 @@ class FactGroup(BaseModel):
     facts: list[Fact]
     source_urls: list[str]
     event_context: str = ''
-    
+
 class NumericData(BaseModel):
     value: str = Field(min_length = 1)
     description: str = Field(min_length = 1)
     evidence: str = Field(min_length = 1)
     source_url: str = ''
-    
+
 class Relevance(BaseModel):
     status: Literal[
         'relevant',
@@ -41,12 +41,13 @@ class AnalysisResult(BaseModel):
     source_url: str = ""
 class MultiDocumentAnalysis(BaseModel):
     analyses: list[AnalysisResult]
-    
+
 class CombineAnalysis(BaseModel):
     summaries: list[str]
     key_points: list[str]
     facts: list[Fact]
     numbers: list[NumericData]
+    processed_urls: list[str] = Field(default_factory=list)
     source_urls: list[str]
     relevance_status: Literal[
         'relevant',
@@ -56,7 +57,7 @@ class CombineAnalysis(BaseModel):
         'no_sources'
     ] = 'not_relevant'
     fact_groups: list[FactGroup] = Field(default_factory = list)
-        
+
 def create_analysis_prompt(documents: list[dict], subquestions: list[str]) -> str:
     questions_text = "\n".join(
         f"- {question}" for question in subquestions
@@ -244,7 +245,7 @@ def run_analysis_agent(documents: list[dict], subquestions: list[str]) -> Combin
     numbers = []
     source_urls = []
     relevance_statuses = []
-    
+
     if not documents:
         results = []
     else:
@@ -256,25 +257,32 @@ def run_analysis_agent(documents: list[dict], subquestions: list[str]) -> Combin
         except Exception as error:
             print(f"Ошибка анализа документов: {error}")
             results = []
+
+    processed_urls = [
+        result.source_url
+        for result in results
+        if result.source_url
+    ]
+
     for result in results:
         relevance_statuses.append(result.relevance.status)
-        
+
         if result.relevance.status == 'not_relevant':
             continue
-        
+
         if result.summary:
             summaries.append(result.summary)
-            
+
         key_points.extend(result.key_points)
         facts.extend(result.facts)
         numbers.extend(result.numbers)
-        
+
         if result.source_url and result.source_url not in source_urls:
             source_urls.append(result.source_url)
-           
+
     facts = remove_dupl(facts, ('statement', 'source_url', 'event_context'))
     numbers = remove_dupl(numbers, ('value', 'description', 'source_url'))
-    
+
     unique_key_points = []
     seen_key_points = set()
 
@@ -286,7 +294,7 @@ def run_analysis_agent(documents: list[dict], subquestions: list[str]) -> Combin
             unique_key_points.append(point)
 
     key_points = unique_key_points
-    
+
     if not documents:
         overall_relevance = 'no_sources'
 
@@ -301,17 +309,18 @@ def run_analysis_agent(documents: list[dict], subquestions: list[str]) -> Combin
 
     else:
         overall_relevance = 'not_relevant'
-            
+
     from services.embedding_service import create_fact_groups
 
     fact_groups = create_fact_groups(facts)
-    
+
     return CombineAnalysis(
         summaries = summaries,
         key_points = key_points,
         facts = facts,
         numbers = numbers,
         source_urls = source_urls,
+        processed_urls=processed_urls,
         relevance_status=overall_relevance,
         fact_groups = fact_groups
     )
