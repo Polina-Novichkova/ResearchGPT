@@ -42,7 +42,10 @@ def test_analysis_node_processes_only_new_documents(monkeypatch):
     def fake_analysis(documents, subquestion):
         assert len(documents) == 1
         assert documents[0]['url'] == 'https://example.com/new'
-        return 'new_analysis'
+
+        return SimpleNamespace(
+            processed_urls=['https://example.com/new']
+        )
 
     monkeypatch.setattr(
         workflow,
@@ -52,12 +55,13 @@ def test_analysis_node_processes_only_new_documents(monkeypatch):
 
     result = workflow.analysis_node(state)
 
-    assert result['analyses'] == [
-        'previous_analysis',
-        'new_analysis'
+    assert result['analyses'][-1].processed_urls == [
+        'https://example.com/new'
     ]
-    assert 'https://example.com/new' in result['analyzed_documents']  
-    
+
+    assert 'https://example.com/new' in result['analyzed_documents']
+    assert 'https://example.com/old' in result['analyzed_documents']
+        
 def test_verification_node_skips_verified_facts(monkeypatch):
     from core import workflow
     from agents.analysis_agent import Fact
@@ -321,6 +325,7 @@ def test_verification_node_skips_agent_when_no_new_facts(monkeypatch):
     assert len(result['verification'].results) == 1
 
 
+
 def test_build_workflow():
     from core.workflow import build_workflow
 
@@ -334,6 +339,8 @@ def test_build_workflow():
         'extraction',
         'analysis',
         'verification',
+        'self_correction',
+        'correction_search',
         'report',
         '__end__'
     }.issubset(node_names)
@@ -348,8 +355,126 @@ def test_build_workflow():
     assert ('search', 'extraction') in edges
     assert ('extraction', 'analysis') in edges
     assert ('analysis', 'verification') in edges
-    assert ('verification', 'report') in edges
+    assert ('verification', 'self_correction') in edges
+    assert ('self_correction', 'report') in edges
+    assert ('self_correction', 'correction_search') in edges
+    assert ('correction_search', 'extraction') in edges
     assert ('report', '__end__') in edges
+
+
+def test_self_correction_node(monkeypatch):
+    from core import workflow
+    from types import SimpleNamespace
+
+    state = {
+        'plan': SimpleNamespace(subquestions=['Вопрос 1']),
+        'analyses': ['analysis'],
+        'verification': 'verification'
+    }
+
+    expected_evaluation = SimpleNamespace(is_complete=True)
+    captured = {}
+
+    def fake_evaluate(subquestions, analyses, verification):
+        captured['subquestions'] = subquestions
+        captured['analyses'] = analyses
+        captured['verification'] = verification
+        return expected_evaluation
+
+    monkeypatch.setattr(
+        workflow,
+        'evaluate_research',
+        fake_evaluate
+    )
+
+    result = workflow.self_correction_node(state)
+
+    assert captured['subquestions'] == ['Вопрос 1']
+    assert captured['analyses'] == ['analysis']
+    assert captured['verification'] == 'verification'
+    assert result == {'evaluation': expected_evaluation}
+
+
+def test_correction_search_node(monkeypatch):
+    from core import workflow
+    from types import SimpleNamespace
+
+    state = {
+        'topic': 'Тема исследования',
+        'evaluation': SimpleNamespace(
+            evaluations=[
+                SimpleNamespace(
+                    status='sufficient',
+                    additional_queries=[]
+                ),
+                SimpleNamespace(
+                    status='insufficient',
+                    additional_queries=['Дополнительный запрос 1']
+                ),
+                SimpleNamespace(
+                    status='insufficient',
+                    additional_queries=[
+                        'Дополнительный запрос 1',
+                        'Дополнительный запрос 2'
+                    ]
+                )
+            ]
+        ),
+        'iteration_count': 0
+    }
+
+    captured = {}
+
+    expected_results = [{'url': 'https://example.com/new'}]
+
+    def fake_search(topic, queries, include_topic=True):
+        captured['topic'] = topic
+        captured['queries'] = queries
+        captured['include_topic'] = include_topic
+        return expected_results
+
+    monkeypatch.setattr(
+        workflow,
+        'run_search_agent',
+        fake_search
+    )
+
+    result = workflow.correction_search_node(state)
+
+    assert captured['topic'] == 'Тема исследования'
+    assert captured['queries'] == [
+        'Дополнительный запрос 1',
+        'Дополнительный запрос 2'
+    ]
+    assert captured['include_topic'] is False
+    assert result == {
+        'search_results': expected_results,
+        'iteration_count': 1
+    }
+
+
+def test_route_after_self_correction():
+    from core.workflow import route_after_self_correction
+    from types import SimpleNamespace
+
+    complete_state = {
+        'evaluation': SimpleNamespace(is_complete=True),
+        'iteration_count': 0
+    }
+
+    incomplete_state = {
+        'evaluation': SimpleNamespace(is_complete=False),
+        'iteration_count': 0
+    }
+
+    max_iterations_state = {
+        'evaluation': SimpleNamespace(is_complete=False),
+        'iteration_count': 2
+    }
+
+    assert route_after_self_correction(complete_state) == 'report'
+    assert route_after_self_correction(incomplete_state) == 'correction_search'
+    assert route_after_self_correction(max_iterations_state) == 'report'
 
 
 
